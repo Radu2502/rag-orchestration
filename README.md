@@ -62,6 +62,18 @@ docker network inspect rag_rag_network --format '{{range .Containers}}{{.Name}} 
 
 ## Stare
 
-**Testat:** toate cele 5 containere pornesc, comunicarea inter-container pe nume DNS funcționează (inclusiv aliasurile), embedder-ul creează colecția `course_chunks` în Qdrant la startup.
+**Testat end-to-end (27.07.2026):**
 
-**Netestat:** ingestia PDF, fluxul RAG end-to-end.
+- Toate cele 5 containere pornesc pe network comun `rag_network`
+- Comunicare inter-container pe nume DNS, inclusiv aliasuri
+- Ingest real: PDF 179 pagini → 519 chunk-uri → Qdrant
+- Query complet: embedder → Qdrant (filtrat pe curs/săptămână) → reranker → Gemini
+- Răspuns academic în română, fundamentat pe document, cu `surseFolosite`
+
+## Capcane
+
+- **`USE_QDRANT_MOCK`** trebuie `false` în `llm_response/.env` pentru fluxul real
+- **`docker compose restart` NU recitește `.env`** — folosiți `docker compose up -d <serviciu>` după modificări în `.env`
+- Containere vechi cu aceleași nume blochează pornirea: `docker container prune` întâi
+- PDF-urile scanate nu funcționează — PyMuPDF extrage text, nu face OCR
+

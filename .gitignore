@@ -3,3 +3,4 @@ reranker/
 llm_response/
 .env
 !.env.example
+test.pdf
