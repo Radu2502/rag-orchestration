@@ -24,12 +24,23 @@ services:
       QDRANT_URL: http://qdrant:6333
       # MinIO nu mai e local: vine din compose-ul de backend, pe akadion_shared
       MINIO_ENDPOINT: akadion-minio:9000
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: MinioParola123!
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-MinioParola123!}
       MINIO_BUCKET: course-documents
       RAG_SERVICE_USERNAME: ${RAG_SERVICE_USERNAME:-akadion-spring-backend}
       RAG_SERVICE_PASSWORD: ${RAG_SERVICE_PASSWORD:-parola_spring_rag}
       TZ: Europe/Bucharest
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_REQUEST_DELAY_SECONDS: ${GEMINI_REQUEST_DELAY_SECONDS:-13.0}
+      MIN_IMAGE_WIDTH: ${MIN_IMAGE_WIDTH:-100}
+      MIN_IMAGE_HEIGHT: ${MIN_IMAGE_HEIGHT:-100}
+      MAX_IMAGES_PER_DOCUMENT: ${MAX_IMAGES_PER_DOCUMENT:-20}
+      # Callback-ul async de status imagini, spre backend-ul Spring (PATCH).
+      # Pe akadion_shared DNS-ul rezolvă numele containerului, ca la akadion-minio.
+      SPRING_BOOT_CALLBACK_URL: ${SPRING_BOOT_CALLBACK_URL:-http://akadion-backend:8081/api/rag/documents/image-status}
+      SPRING_BOOT_CALLBACK_USERNAME: ${SPRING_BOOT_CALLBACK_USERNAME:-akadion-embedder-callback}
+      SPRING_BOOT_CALLBACK_PASSWORD: ${SPRING_BOOT_CALLBACK_PASSWORD:-parola_callback_imagini}
       OTEL_SERVICE_NAME: embedder
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf

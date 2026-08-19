@@ -41,11 +41,19 @@ Qdrant era definit în două compose-uri separate; acum apare o singură dată.
 
 ## Setup
 
-1. `.env` propriu în `llm-response/`:
+1. Două fișiere `.env`, din același șablon:
 ```bash
+   cp .env.example .env
    cp .env.example llm-response/.env
 ```
-   Completează `GEMINI_API_KEY` de la https://aistudio.google.com/apikey
+   `.env`-ul de la rădăcină e citit de `docker compose` pentru interpolarea
+   `${...}` din `docker-compose.yaml` — de acolo își ia embedder-ul cheia
+   Gemini pentru descrierea imaginilor. `llm-response/.env` e citit doar de
+   serviciul `llm-response`, prin `env_file`.
+
+   Completează `GEMINI_API_KEY` în **amândouă**, cu cheia de la
+   https://aistudio.google.com/apikey. Restul variabilelor din compose au
+   valori implicite; le suprascrii în `.env`-ul de la rădăcină dacă e nevoie.
 
 2. Rețeaua partajată cu backend-ul (declarată `external` în compose) trebuie să existe:
 ```bash
