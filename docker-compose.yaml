@@ -66,6 +66,10 @@ services:
     # Fără HF_HOME aici: modelul e copt în imagine la /opt/hf,
     # iar o valoare în compose ar suprascrie ENV-ul din Dockerfile.
     environment:
+      # Basic auth pe /api/rerank/chunks: fara ele, verify_credentials
+      # intoarce 500, iar llm-response cade tacut pe raspuns fara reranking.
+      RAG_SERVICE_USERNAME: ${RAG_SERVICE_USERNAME:-akadion-spring-backend}
+      RAG_SERVICE_PASSWORD: ${RAG_SERVICE_PASSWORD:-parola_spring_rag}
       LOG_FORMAT: json
       SERVICE_NAME: reranker
       TZ: Europe/Bucharest
