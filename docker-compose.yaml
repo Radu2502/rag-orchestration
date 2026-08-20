@@ -3,25 +3,14 @@ services:
   # Vector DB — folosit de embedder pentru stocare/căutare
   qdrant:
     image: qdrant/qdrant:latest
+    container_name: akadion-qdrant
     ports:
       - "6333:6333"
+    environment:
+      QDRANT__LOG_LEVEL: WARN
+      TZ: Europe/Bucharest
     volumes:
       - qdrant_data:/qdrant/storage
-    networks:
-      - rag_network
-
-  # Object storage — folosit de embedder pentru documentele sursă
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    volumes:
-      - minio_data:/data
     networks:
       - rag_network
 
@@ -29,38 +18,79 @@ services:
     build:
       context: ./embedder
       dockerfile: Dockerfile.multistage
+    container_name: akadion-embedder
     ports:
       - "8001:8001"
     environment:
       # Numele serviciilor țin loc de hostname în rețeaua Docker
       QDRANT_URL: http://qdrant:6333
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin
+      # MinIO nu mai e local: vine din compose-ul de backend, pe akadion_shared
+      MINIO_ENDPOINT: akadion-minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-MinioParola123!}
+      MINIO_BUCKET: course-documents
+      RAG_SERVICE_USERNAME: ${RAG_SERVICE_USERNAME:-akadion-spring-backend}
+      RAG_SERVICE_PASSWORD: ${RAG_SERVICE_PASSWORD:-parola_spring_rag}
+      TZ: Europe/Bucharest
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_REQUEST_DELAY_SECONDS: ${GEMINI_REQUEST_DELAY_SECONDS:-13.0}
+      MIN_IMAGE_WIDTH: ${MIN_IMAGE_WIDTH:-100}
+      MIN_IMAGE_HEIGHT: ${MIN_IMAGE_HEIGHT:-100}
+      MAX_IMAGES_PER_DOCUMENT: ${MAX_IMAGES_PER_DOCUMENT:-20}
+      # Callback-ul async de status imagini, spre backend-ul Spring (PATCH).
+      # Pe akadion_shared DNS-ul rezolvă numele containerului, ca la akadion-minio.
+      SPRING_BOOT_CALLBACK_URL: ${SPRING_BOOT_CALLBACK_URL:-http://akadion-backend:8081/api/rag/documents/image-status}
+      SPRING_BOOT_CALLBACK_USERNAME: ${SPRING_BOOT_CALLBACK_USERNAME:-akadion-embedder-callback}
+      SPRING_BOOT_CALLBACK_PASSWORD: ${SPRING_BOOT_CALLBACK_PASSWORD:-parola_callback_imagini}
+      OTEL_SERVICE_NAME: embedder
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
     volumes:
       # Modelul BGE-m3 (2.3 GB) descărcat o singură dată, nu la fiecare pornire
       - hf_cache:/root/.cache/huggingface
     depends_on:
       - qdrant
-      - minio
     networks:
       - rag_network
+      - akadion_shared
 
   reranker:
     build:
       context: ./reranker
-      dockerfile: Dockerfile.multistage
+      # Dockerfile-urile s-au mutat în docker/ (repo-ul reranker-service)
+      dockerfile: docker/Dockerfile.multistage
+    container_name: akadion-reranker
     ports:
       - "8002:8002"
     # Fără HF_HOME aici: modelul e copt în imagine la /opt/hf,
     # iar o valoare în compose ar suprascrie ENV-ul din Dockerfile.
+    environment:
+      # Basic auth pe /api/rerank/chunks: fara ele, verify_credentials
+      # intoarce 500, iar llm-response cade tacut pe raspuns fara reranking.
+      RAG_SERVICE_USERNAME: ${RAG_SERVICE_USERNAME:-akadion-spring-backend}
+      RAG_SERVICE_PASSWORD: ${RAG_SERVICE_PASSWORD:-parola_spring_rag}
+      LOG_FORMAT: json
+      SERVICE_NAME: reranker
+      TZ: Europe/Bucharest
+      OTEL_SERVICE_NAME: reranker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
     networks:
       - rag_network
 
   llm-response:
     build:
       context: ./llm-response
-      dockerfile: Dockerfile.multistage
+      # Idem reranker: reorganizarea de layout a mutat Dockerfile-urile în docker/
+      dockerfile: docker/Dockerfile.multistage
+    container_name: akadion-llm-response
     ports:
       - "8000:8000"
     env_file:
@@ -71,18 +101,44 @@ services:
       EMBEDDER_URL: http://embedder:8001/api/query/embed
       QDRANT_HOST: qdrant
       QDRANT_PORT: "6333"
-      USE_QDRANT_MOCK: "true"
+      USE_QDRANT_MOCK: "false"
+      RAG_SERVICE_USERNAME: ${RAG_SERVICE_USERNAME:-akadion-spring-backend}
+      RAG_SERVICE_PASSWORD: ${RAG_SERVICE_PASSWORD:-parola_spring_rag}
+      LOG_FORMAT: json
+      SERVICE_NAME: llm-response
+      TZ: Europe/Bucharest
+      OTEL_SERVICE_NAME: llm-response
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
     depends_on:
       - reranker
       - embedder
     networks:
       - rag_network
+      - akadion_shared
+
+  # Colector + UI de tracing: 16686 = UI, 4318 = OTLP/HTTP
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    container_name: akadion-jaeger
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    networks:
+      - rag_network
+      - akadion_shared
 
 volumes:
   qdrant_data:
-  minio_data:
   hf_cache:
 
 networks:
   rag_network:
     driver: bridge
+  akadion_shared:
+    external: true

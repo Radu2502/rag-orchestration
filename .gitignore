@@ -1,6 +1,6 @@
 embedder/
 reranker/
-llm_response/
+llm-response/
 .env
 !.env.example
 test.pdf
